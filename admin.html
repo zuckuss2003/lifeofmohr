@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Admin – A Life of Mohr</title>
+<style>
+:root{--bg:#faf7f2;--ink:#2b2a28;--mute:#7a746b;--acc:#c2571a;--card:#fff;--line:#e6dfd3}
+@media(prefers-color-scheme:dark){:root{--bg:#1b1a18;--ink:#eee9e0;--mute:#a39b8e;--acc:#ee8a4b;--card:#262421;--line:#3a3732}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px 90px}h1{font-size:1.5rem;margin:.2em 0}h2{font-size:1.15rem;margin:1.4em 0 .4em}
+label{display:block;font-size:13px;color:var(--mute);margin:12px 0 3px}
+input,textarea,select{width:100%;font:inherit;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+textarea{min-height:200px}button{font:inherit;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.p{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}button.d{color:#c0392b}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.row>button{flex:none}
+.er{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line)}.er a{color:var(--acc);cursor:pointer}
+.ph{display:flex;gap:10px;align-items:center;margin:8px 0}.ph img{width:70px;height:70px;object-fit:cover;border-radius:6px}.ph input{flex:1}.ph button{padding:6px 10px}
+#st{position:fixed;left:0;right:0;bottom:0;padding:12px 16px;background:var(--ink);color:var(--bg);display:none;z-index:9}
+.m{color:var(--mute);font-size:13px}
+</style></head><body><main id="app"></main><div id="st"></div>
+<script>
+const $=s=>document.querySelector(s),app=$('#app'),S=k=>localStorage.getItem(k)||'';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let D,base,tree,F; // F = form state
+const say=(t,ms)=>{const s=$('#st');s.textContent=t;s.style.display=t?'block':'none';if(ms)setTimeout(()=>s.style.display='none',ms)};
+async function api(p,o={}){const r=await fetch('https://api.github.com/repos/'+S('repo')+p,{...o,headers:{Authorization:'Bearer '+S('tok'),Accept:'application/vnd.github+json',...(o.headers||{})}});
+ if(!r.ok)throw new Error(r.status+': '+(await r.text()).slice(0,160));return r}
+const J=(m,b)=>({method:m,body:JSON.stringify(b)});
+async function load(){say('Loading…');try{const br=S('br')||'main';
+ base=(await(await api('/git/ref/heads/'+br)).json()).object.sha;
+ tree=(await(await api('/git/commits/'+base)).json()).tree.sha;
+ D=JSON.parse(await(await api('/contents/data.json?ref='+base,{headers:{Accept:'application/vnd.github.raw+json'}})).text());say('');home()}
+ catch(e){say('');settings(e.message)}}
+function settings(err){app.innerHTML=`<h1>Admin setup</h1>${err?`<div class="box" style="color:#c0392b">${esc(err)}</div>`:''}
+ <label>GitHub repo (owner/name)</label><input id="repo" value="${esc(S('repo')||'zuckuss2003/lifeofmohr')}">
+ <label>Branch</label><input id="br" value="${esc(S('br')||'main')}">
+ <label>Access token</label><input id="tok" type="password" value="${esc(S('tok'))}" placeholder="github_pat_…">
+ <p class="m">Create a fine-grained token at github.com/settings/personal-access-tokens: only this repo, permission <b>Contents: Read and write</b>. It is saved only in this browser.</p>
+ <button class="p" id="sv">Save &amp; connect</button>`;
+ $('#sv').onclick=()=>{['repo','br','tok'].forEach(k=>localStorage.setItem(k,$('#'+k).value.trim()));load()}}
+function home(){F=null;app.innerHTML=`<div class="row"><h1>A Life of Mohr – Admin</h1><button id="cfg">Settings</button></div>
+ <div class="row"><button class="p" data-a="newentry">+ New entry</button><button data-a="newtrip">+ New trip</button></div>`+
+ [...D.trips].reverse().map(t=>`<h2>${esc(t.title)} <span class="m">(${t.entries.length} entries)</span></h2><div class="box">`+
+ [...t.entries].reverse().map(e=>`<div class="er"><span>${esc(e.date)} · ${esc(e.title)}</span><a data-a="edit" data-t="${t.id}" data-e="${e.id}">Edit</a></div>`).join('')+'</div>').join('');
+ $('#cfg').onclick=()=>settings()}
+app.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(!a)return;const d=a.dataset;
+ if(d.a==='newtrip')tripForm();else if(d.a==='newentry')entryForm(D.trips.at(-1).id);
+ else if(d.a==='edit')entryForm(d.t,d.e);else if(d.a==='home')home()});
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const nice=s=>s?new Date(s+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
+const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(b)});
+async function shrink(file){const bm=await createImageBitmap(file,{imageOrientation:'from-image'});
+ const mk=async(m,q)=>{const s=Math.min(1,m/Math.max(bm.width,bm.height)),c=document.createElement('canvas');c.width=Math.round(bm.width*s);c.height=Math.round(bm.height*s);
+  c.getContext('2d').drawImage(bm,0,0,c.width,c.height);return{b64:await b64(await new Promise(r=>c.toBlob(r,'image/jpeg',q))),w:c.width,h:c.height}};
+ return{full:await mk(1600,.8),thumb:await mk(520,.75)}}
+async function publish(msg,files,dels=[]){const items=[];
+ for(let i=0;i<files.length;i+=4){say(`Uploading ${Math.min(i+4,files.length)} of ${files.length} files…`);
+  items.push(...await Promise.all(files.slice(i,i+4).map(async f=>({path:f.path,mode:'100644',type:'blob',
+   sha:(await(await api('/git/blobs',J('POST',f.text!=null?{content:f.text,encoding:'utf-8'}:{content:f.b64,encoding:'base64'}))).json()).sha}))))}
+ dels.forEach(p=>items.push({path:p,mode:'100644',type:'blob',sha:null}));say('Publishing…');
+ const t=await(await api('/git/trees',J('POST',{base_tree:tree,tree:items}))).json();
+ const c=await(await api('/git/commits',J('POST',{message:msg,tree:t.sha,parents:[base]}))).json();
+ await api('/git/refs/heads/'+(S('br')||'main'),J('PATCH',{sha:c.sha}));base=c.sha;tree=t.sha}
+const dataFile=()=>({path:'data.json',text:JSON.stringify(D)});
+const done=()=>{say('Published! The live site updates in about 1–2 minutes.',6000);home()};
+const fail=e=>say('Error: '+e.message+' (if the repo changed elsewhere, reload this page)',9000);
+function tripForm(){app.innerHTML=`<p><a data-a="home" style="cursor:pointer">← Back</a></p><h1>New trip</h1>
+ <label>Title</label><input id="ti"><div class="row"><div><label>Start date</label><input id="sd" type="date" value="${today()}"></div><div><label>End date</label><input id="ed" type="date" value="${today()}"></div></div>
+ <label>About</label><textarea id="ab" style="min-height:110px"></textarea><label>Cover photo</label><input id="cv" type="file" accept="image/*">
+ <p><button class="p" id="go">Create trip</button></p>`;
+ $('#go').onclick=async()=>{try{const title=$('#ti').value.trim();if(!title)return say('Add a title',3000);
+  const id=String(Math.max(...D.trips.map(t=>+t.id))+1),files=[],cv=$('#cv').files[0];
+  if(cv){say('Resizing…');files.push({path:`photos/cover${id}.jpg`,b64:(await shrink(cv)).full.b64})}
+  D.trips.push({id,title,start:nice($('#sd').value),end:nice($('#ed').value),about:$('#ab').value,cover:cv?`photos/cover${id}.jpg`:'photos/avatar.jpg',entries:[]});
+  files.push(dataFile());await publish('Add trip: '+title,files);done()}catch(e){fail(e)}}}
+function entryForm(tid,eid){const tr=D.trips.find(t=>t.id===tid),old=eid&&tr.entries.find(e=>e.id===eid);
+ F={ph:old?old.photos.map(p=>({...p,old:1})):[],gone:[]};const e=old||{title:'',date:today(),location:'',body:'',lat:'',lon:''};
+ app.innerHTML=`<p><a data-a="home" style="cursor:pointer">← Back</a></p><h1>${old?'Edit entry':'New entry'}</h1>
+ <label>Trip</label><select id="tr" ${old?'disabled':''}>${D.trips.map(t=>`<option value="${t.id}" ${t.id===tid?'selected':''}>${esc(t.title)}</option>`).join('')}</select>
+ <label>Title</label><input id="ti" value="${esc(e.title)}"><label>Date</label><input id="dt" type="date" value="${esc(e.date)}">
+ <label>Location</label><div class="row"><input id="lo" value="${esc(e.location)}" placeholder="e.g. Cape Town, South Africa"><button id="fm">Find on map</button></div>
+ <div class="m" id="ll">${e.lat?`Pin: ${e.lat}, ${e.lon}`:'No map pin yet'}</div>
+ <label>Story (blank line = new paragraph${old?'; existing text may contain HTML':''})</label><textarea id="bd">${esc(e.body)}</textarea>
+ <label>Add photos</label><input id="fi" type="file" accept="image/*" multiple><div id="pl"></div>
+ <p class="row"><button class="p" id="go">${old?'Save changes':'Publish entry'}</button>${old?'<button class="d" id="del">Delete entry</button>':''}</p>`;
+ let pin=old?{lat:old.lat,lon:old.lon}:{};plist();
+ $('#fi').onchange=ev=>{[...ev.target.files].forEach(f=>F.ph.push({file:f,caption:'',url:URL.createObjectURL(f)}));ev.target.value='';plist()};
+ $('#fm').onclick=async()=>{try{const r=await(await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent($('#lo').value))).json();
+  if(!r[0])return $('#ll').textContent='Not found – try a more general place name';pin={lat:+(+r[0].lat).toFixed(5),lon:+(+r[0].lon).toFixed(5)};$('#ll').textContent='Pin: '+r[0].display_name}catch(x){$('#ll').textContent='Lookup failed'}};
+ $('#go').onclick=async()=>{try{const title=$('#ti').value.trim();if(!title)return say('Add a title',3000);
+  const t=D.trips.find(x=>x.id===$('#tr').value),id=old?old.id:String(Date.now()),files=[],ph=[];
+  for(const [i,p] of F.ph.entries()){syncCap();if(p.old){ph.push({src:p.src,thumb:p.thumb,caption:p.caption,w:p.w,h:p.h});continue}
+   say(`Resizing photo ${i+1} of ${F.ph.length}…`);const s=await shrink(p.file),n=`${Date.now()}-${i}`,dir=`photos/${t.id}/${id}/`;
+   files.push({path:dir+n+'.jpg',b64:s.full.b64},{path:dir+n+'_t.jpg',b64:s.thumb.b64});ph.push({src:dir+n+'.jpg',thumb:dir+n+'_t.jpg',caption:p.caption,w:s.full.w,h:s.full.h})}
+  let body=$('#bd').value.trim();if(!/<\w+[^>]*>/.test(body))body=body.split(/\n\s*\n/).filter(Boolean).map(x=>'<p>'+esc(x).replace(/\n/g,'<br>')+'</p>').join('');
+  const ent={id,title,date:$('#dt').value,location:$('#lo').value.trim(),lat:pin.lat??null,lon:pin.lon??null,country:old?old.country:'',body,photos:ph,comments:old?old.comments:[]};
+  t.entries=t.entries.filter(x=>x.id!==id).concat(ent).sort((a,b)=>(a.date+a.id).localeCompare(b.date+b.id));
+  files.push(dataFile());await publish((old?'Edit entry: ':'Add entry: ')+title,files,F.gone);done()}catch(x){fail(x)}};
+ if(old)$('#del').onclick=async()=>{if(!confirm('Delete this entry and its photos?'))return;try{
+  tr.entries=tr.entries.filter(x=>x.id!==old.id);await publish('Delete entry: '+old.title,[dataFile()],old.photos.flatMap(p=>[p.src,p.thumb]));done()}catch(x){fail(x)}}}
+function syncCap(){document.querySelectorAll('#pl input').forEach((i,k)=>F.ph[k]&&(F.ph[k].caption=i.value))}
+function plist(){$('#pl').innerHTML=F.ph.map((p,i)=>`<div class="ph"><img src="${esc(p.url||p.thumb)}"><input placeholder="Caption" value="${esc(p.caption)}">
+ <button data-i="${i}" data-m="-1">↑</button><button data-i="${i}" data-m="x" class="d">✕</button></div>`).join('');
+ document.querySelectorAll('#pl button').forEach(b=>b.onclick=()=>{syncCap();const i=+b.dataset.i;
+  if(b.dataset.m==='x'){const[p]=F.ph.splice(i,1);if(p.old)F.gone.push(p.src,p.thumb)}else if(i>0)[F.ph[i-1],F.ph[i]]=[F.ph[i],F.ph[i-1]];plist()})}
+S('tok')?load():settings();
+</script></body></html>
