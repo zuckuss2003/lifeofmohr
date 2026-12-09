@@ -39,12 +39,12 @@ function settings(err){app.innerHTML=`<h1>Admin setup</h1>${err?`<div class="box
  $('#sv').onclick=()=>{['repo','br','tok'].forEach(k=>localStorage.setItem(k,$('#'+k).value.trim()));load()}}
 function home(){F=null;app.innerHTML=`<div class="row"><h1>A Life of Mohr – Admin</h1><button id="cfg">Settings</button></div>
  <div class="row"><button class="p" data-a="newentry">+ New entry</button><button data-a="newtrip">+ New trip</button></div>`+
- [...D.trips].reverse().map(t=>`<h2>${esc(t.title)} <span class="m">(${t.entries.length} entries)</span> <a class="m" style="cursor:pointer;color:#c0392b" data-a="deltrip" data-t="${t.id}">Delete trip</a></h2><div class="box">`+
+ [...D.trips].reverse().map(t=>`<h2>${esc(t.title)} <span class="m">(${t.entries.length} entries)</span> <a class="m" style="cursor:pointer" data-a="edittrip" data-t="${t.id}">Edit trip</a> · <a class="m" style="cursor:pointer;color:#c0392b" data-a="deltrip" data-t="${t.id}">Delete trip</a></h2><div class="box">`+
  [...t.entries].reverse().map(e=>`<div class="er"><span>${esc(e.date)} · ${esc(e.title)}</span><a data-a="edit" data-t="${t.id}" data-e="${e.id}">Edit</a></div>`).join('')+'</div>').join('');
  $('#cfg').onclick=()=>settings()}
 app.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(!a)return;const d=a.dataset;
  if(d.a==='newtrip')tripForm();else if(d.a==='newentry')entryForm(D.trips.at(-1).id);
- else if(d.a==='edit')entryForm(d.t,d.e);else if(d.a==='deltrip')delTrip(d.t);else if(d.a==='home')home()});
+ else if(d.a==='edit')entryForm(d.t,d.e);else if(d.a==='deltrip')delTrip(d.t);else if(d.a==='edittrip')tripForm(d.t);else if(d.a==='home')home()});
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const nice=s=>s?new Date(s+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
 const b64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(b)});
@@ -67,15 +67,18 @@ async function delTrip(id){const t=D.trips.find(x=>x.id===id),n=t.entries.length
  if(!confirm(`Delete the trip "${t.title}"${n?` and its ${n} entries and all their photos`:''}? This cannot be undone.`))return;
  try{const dels=t.entries.flatMap(e=>e.photos.flatMap(p=>[p.src,p.thumb]));if(/^photos\/cover\d+\.jpg$/.test(t.cover||''))dels.push(t.cover);
   D.trips=D.trips.filter(x=>x.id!==id);await publish('Delete trip: '+t.title,[dataFile()],dels);done()}catch(e){fail(e)}}
-function tripForm(){app.innerHTML=`<p><a data-a="home" style="cursor:pointer">← Back</a></p><h1>New trip</h1>
- <label>Title</label><input id="ti"><div class="row"><div><label>Start date</label><input id="sd" type="date" value="${today()}"></div><div><label>End date</label><input id="ed" type="date" value="${today()}"></div></div>
- <label>About</label><textarea id="ab" style="min-height:110px"></textarea><label>Cover photo</label><input id="cv" type="file" accept="image/*">
- <p><button class="p" id="go">Create trip</button></p>`;
+const iso=s=>{const d=new Date(/^\d{4}-/.test(s)?s+'T12:00':s);return isNaN(d)?today():new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+function tripForm(tid){const old=tid&&D.trips.find(t=>t.id===tid);
+ app.innerHTML=`<p><a data-a="home" style="cursor:pointer">← Back</a></p><h1>${old?'Edit trip':'New trip'}</h1>
+ <label>Title</label><input id="ti" value="${esc(old?old.title:'')}"><div class="row"><div><label>Start date</label><input id="sd" type="date" value="${old?iso(old.start):today()}"></div><div><label>End date</label><input id="ed" type="date" value="${old?iso(old.end):today()}"></div></div>
+ <label>About</label><textarea id="ab" style="min-height:110px">${esc(old?old.about:'')}</textarea><label>${old?'Replace cover photo (optional)':'Cover photo'}</label><input id="cv" type="file" accept="image/*">
+ <p><button class="p" id="go">${old?'Save changes':'Create trip'}</button></p>`;
  $('#go').onclick=async()=>{try{const title=$('#ti').value.trim();if(!title)return say('Add a title',3000);
-  const id=String(Math.max(...D.trips.map(t=>+t.id))+1),files=[],cv=$('#cv').files[0];
+  const id=old?old.id:String(Math.max(...D.trips.map(t=>+t.id))+1),files=[],cv=$('#cv').files[0];
   if(cv){say('Resizing…');files.push({path:`photos/cover${id}.jpg`,b64:(await shrink(cv)).full.b64})}
-  D.trips.push({id,title,start:nice($('#sd').value),end:nice($('#ed').value),about:$('#ab').value,cover:cv?`photos/cover${id}.jpg`:'photos/avatar.jpg',entries:[]});
-  files.push(dataFile());await publish('Add trip: '+title,files);done()}catch(e){fail(e)}}}
+  const t={...(old||{entries:[]}),id,title,start:nice($('#sd').value),end:nice($('#ed').value),about:$('#ab').value,cover:cv?`photos/cover${id}.jpg`:(old?old.cover:'photos/avatar.jpg')};
+  old?D.trips[D.trips.indexOf(old)]=t:D.trips.push(t);
+  files.push(dataFile());await publish((old?'Edit trip: ':'Add trip: ')+title,files);done()}catch(e){fail(e)}}}
 function entryForm(tid,eid){const tr=D.trips.find(t=>t.id===tid),old=eid&&tr.entries.find(e=>e.id===eid);
  F={ph:old?old.photos.map(p=>({...p,old:1})):[],gone:[]};const e=old||{title:'',date:today(),location:'',body:'',lat:'',lon:''};
  app.innerHTML=`<p><a data-a="home" style="cursor:pointer">← Back</a></p><h1>${old?'Edit entry':'New entry'}</h1>
